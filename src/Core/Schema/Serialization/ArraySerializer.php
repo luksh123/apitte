@@ -236,6 +236,7 @@ class ArraySerializer implements ISerializer
 			'required' => $requestBody->isRequired(),
 			'validation' => $requestBody->isValidation(),
 			'entity' => $requestBody->getEntity(),
+			'contentType' => $requestBody->getContentType(),
 		];
 	}
 

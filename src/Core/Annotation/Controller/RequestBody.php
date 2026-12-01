@@ -13,6 +13,7 @@ class RequestBody
 		private readonly ?string $entity = null,
 		private readonly bool $required = false,
 		private readonly bool $validation = true,
+		private readonly string $contentType = 'application/json',
 	)
 	{
 	}
