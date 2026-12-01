@@ -22,8 +22,22 @@ class EntityAdapter implements IEntityAdapter
 
 	public function getMetadataWithComponents(string $type): array
 	{
+		$isComponent = $this->isComponentClass($type);
+		$componentName = $this->getComponentName($type);
+
+		// Placeholder - self-references of the root entity resolve to $ref
+		if ($isComponent && !isset($this->schemasComponents[$componentName])) {
+			$this->schemasComponents[$componentName] = [];
+		}
+
+		$schema = $this->getMetadata($type);
+
+		if ($isComponent) {
+			$this->schemasComponents[$componentName] = $schema;
+		}
+
 		return [
-			'schema' => $this->getMetadata($type),
+			'schema' => $schema,
 			'components' => $this->schemasComponents
 		];
 
@@ -40,12 +54,13 @@ class EntityAdapter implements IEntityAdapter
 		// Normalize null type
 		$type = str_replace('?', 'null|', $type);
 
-		$usesUnionType = str_contains($type, '|');
-		$usesIntersectionType = str_contains($type, '&');
+		// Union/intersection only at top level - generic arguments (array<string,int|null>) are resolved recursively
+		$usesUnionType = count($this->splitTopLevel($type, '|')) > 1;
+		$usesIntersectionType = count($this->splitTopLevel($type, '&')) > 1;
 
 		// Get schema for all possible types
 		if ($usesUnionType || $usesIntersectionType) {
-			$types = preg_split('#([&|])#', $type, -1, PREG_SPLIT_NO_EMPTY);
+			$types = array_values(array_filter($this->splitTopLevel($type, '|&'), fn (string $subType): bool => $subType !== ''));
 
 			// Filter out duplicate definitions
 			$types = array_map(fn (string $type): string => $this->normalizeType($type), $types);
@@ -62,12 +77,19 @@ class EntityAdapter implements IEntityAdapter
 
 			// Types contain single, nullable value
 			if (count($types) === 1) {
-				return array_merge($metadata, $this->getMetadata(current($types)));
+				$subMetadata = $this->getSchemaOrRef(current($types));
+
+				// Siblings of $ref are ignored, nullable has to be applied via allOf
+				if (isset($subMetadata['$ref']) && isset($metadata['nullable'])) {
+					return array_merge($metadata, ['allOf' => [$subMetadata]]);
+				}
+
+				return array_merge($metadata, $subMetadata);
 			}
 
 			$resolvedTypes = [];
 			foreach ($types as $subType) {
-				$resolvedTypes[] = $this->getMetadata($subType);
+				$resolvedTypes[] = $this->getSchemaOrRef($subType);
 			}
 
 			if ($usesUnionType && $usesIntersectionType) {
@@ -86,35 +108,37 @@ class EntityAdapter implements IEntityAdapter
 
 		// Get schema for array
 		if (str_ends_with($type, '[]')) {
-			$subType = Strings::replace($type, '#\\[\\]#', '');
-			
-			if (class_exists($subType) && !is_subclass_of($subType, DateTimeInterface::class)) {
-				$subTypeName = preg_replace('/\W/','',ucwords($subType));
-				$this->schemasComponents[$subTypeName] =  $this->getMetadata($subType);
-				return [
-					'type' => 'array',
-					'items' => ['$ref' => '#/components/schemas/'.$subTypeName],
-				];
-				
-			}
+			// strip only the last brackets - float[][] is array of arrays
+			$subType = substr($type, 0, -2);
 
 			return [
 				'type' => 'array',
-				'items' => $this->getMetadata($subType),
+				'items' => $this->getSchemaOrRef($subType),
 			];
-			
+
 		}
 
-		// Array shape
-		if (preg_match('~array<(\w+),\s?([\w\<\>\[\]\\\\]+)>~', $type, $m)) {
-			$metadata = $m[2];
+		// Generic array (nested generics supported, e.g. array<string,array<string,float>>)
+		//  array<V>, list<V>    -> JSON array of V
+		//  array<K,V>           -> JSON object (map) with values V
+		if (preg_match('~^(array|list|non-empty-array|non-empty-list)<(.+)>$~is', $type, $m)) {
+			$arguments = array_map('trim', $this->splitTopLevel($m[2], ','));
+			$valueType = end($arguments);
+
+			if (count($arguments) === 1) {
+				return [
+					'type' => 'array',
+					'items' => $this->getSchemaOrRef($valueType),
+				];
+			}
+
 			return [
 				'type' => 'object',
-				'additionalProperties' => $this->getMetadata($m[2]),
+				'additionalProperties' => $this->getSchemaOrRef($valueType),
 			];
 
 		}
-
+		
 		// Get schema for class
 		if (class_exists($type)) {
 			// String is converted to DateTimeInterface internally in core
@@ -168,26 +192,74 @@ class EntityAdapter implements IEntityAdapter
 		foreach ($properties as $property) {
 			$propertyType = $this->getPropertyType($property) ?? 'string';
 
-			// Self-reference not supported
-			if ($propertyType === $type) {
-				$propertyType = 'object';
-			}
-
-			if (class_exists($propertyType) && !is_subclass_of($propertyType, DateTimeInterface::class)) {
-				$propertyTypeName = preg_replace('/\W/','',ucwords($propertyType));
-				$this->schemasComponents[$propertyTypeName] = $this->getMetadata($propertyType);
-
-				$data[$property->getName()] = ['$ref' => '#/components/schemas/'.$propertyTypeName];
-				
-				continue;
-			}
-			
-			$data[$property->getName()] = $this->getMetadata($propertyType);
-			
+			$data[$property->getName()] = $this->getSchemaOrRef($propertyType);
 		}
 
 		return $data;
 
+	}
+
+	/**
+	 * Classes are stored in components and referenced by $ref (supports recursive structures),
+	 * other types are inlined
+	 *
+	 * @return mixed[]
+	 */
+	protected function getSchemaOrRef(string $type): array
+	{
+		if (!$this->isComponentClass($type)) {
+			return $this->getMetadata($type);
+		}
+
+		$componentName = $this->getComponentName($type);
+
+		// Component is already resolved or its resolving is in progress (recursion)
+		if (!isset($this->schemasComponents[$componentName])) {
+			$this->schemasComponents[$componentName] = [];
+			$this->schemasComponents[$componentName] = $this->getMetadata($type);
+		}
+
+		return ['$ref' => '#/components/schemas/' . $componentName];
+	}
+
+	/**
+	 * Splits type by delimiters only at top level (outside of generic <...> brackets)
+	 *
+	 * @return string[]
+	 */
+	protected function splitTopLevel(string $type, string $delimiters): array
+	{
+		$parts = [];
+		$current = '';
+		$depth = 0;
+
+		foreach (str_split($type) as $char) {
+			if ($char === '<') {
+				$depth++;
+			} elseif ($char === '>') {
+				$depth--;
+			} elseif ($depth === 0 && str_contains($delimiters, $char)) {
+				$parts[] = $current;
+				$current = '';
+				continue;
+			}
+
+			$current .= $char;
+		}
+
+		$parts[] = $current;
+
+		return $parts;
+	}
+
+	protected function isComponentClass(string $type): bool
+	{
+		return class_exists($type) && !is_subclass_of($type, DateTimeInterface::class);
+	}
+
+	protected function getComponentName(string $type): string
+	{
+		return preg_replace('/\W/', '', ucwords($type));
 	}
 
 	/**
@@ -248,13 +320,14 @@ class EntityAdapter implements IEntityAdapter
 		if (($type = preg_replace('#\s.*#', '', $annotation)) !== null) {
 			$class = Reflection::getPropertyDeclaringClass($property);
 
-			return preg_replace_callback('#[\w\\\\]+#', function ($m) use ($class): string {
+			return preg_replace_callback('#[\w\\\\-]+#', function ($m) use ($class): string {
 				static $phpdocKnownTypes = [
 					// phpcs:disable
 					'bool', 'boolean', 'false', 'true',
 					'int', 'integer',
 					'float', 'double',
 					'string', 'numeric', 'mixed', 'object',
+					'array', 'list', 'non-empty-array', 'non-empty-list', 'null',
 					// phpcs:enable
 				];
 
@@ -264,9 +337,8 @@ class EntityAdapter implements IEntityAdapter
 					return $this->normalizeType($lower);
 				}
 
-				// Self-reference not supported
 				if (in_array($lower, ['static', 'self'], true)) {
-					return 'object';
+					return $class->getName();
 				}
 
 				return Reflection::expandClassName($m[0], $class);
@@ -286,10 +358,11 @@ class EntityAdapter implements IEntityAdapter
 		}
 
 
-		$re = '#[\s*]@' . preg_quote($name, '#') . '(?=\s|$)(?:[ \t]+([^@\s]\S*))?#';
+		// value ends at first whitespace outside of generic <...> brackets (array<string, float> is one value)
+		$re = '#[\s*]@' . preg_quote($name, '#') . '(?=\s|$)(?:[ \t]+((?:[^@\s<]|(<(?:[^<>]|(?2))*>))+))?#';
 
 		if ($ref->getDocComment() && preg_match($re, trim($ref->getDocComment(), '/*'), $m)) {
-			return $m[1] ?? null;
+			return isset($m[1]) ? preg_replace('#\s+#', '', $m[1]) : null;
 		}
 
 		return null;

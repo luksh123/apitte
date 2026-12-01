@@ -4,6 +4,7 @@ namespace Apitte\Core\Mapping\Request;
 
 use Apitte\Core\Exception\Api\ClientErrorException;
 use Apitte\Core\Http\ApiRequest;
+use Apitte\Core\Http\RequestAttributes;
 use Apitte\Core\Mapping\TReflectionProperties;
 use Apitte\Core\Schema\Endpoint;
 use Nette\Utils\JsonException;
@@ -113,10 +114,30 @@ abstract class BasicEntity extends AbstractEntity
 	 */
 	protected function fromBodyRequest(ApiRequest $request): self
 	{
-		try {
-			$body = (array) $request->getJsonBodyCopy(true);
-		} catch (JsonException $ex) {
-			throw new ClientErrorException('Invalid json data', 400, $ex);
+		// the content type of the request has to match the declared request body (#[RequestBody(contentType: ...)])
+		$endpoint = $request->getOriginalRequest()->getAttribute(RequestAttributes::ATTR_ENDPOINT);
+		$requestBody = $endpoint instanceof Endpoint ? $endpoint->getRequestBody() : null;
+
+		$requestContentType = $request->getHeader('content-type')[0] ?? null;
+		// "application/json; charset=utf-8" -> "application/json"
+		$requestMediaType = $requestContentType !== null ? strtolower(trim(explode(';', $requestContentType)[0])) : null;
+
+		if ($requestBody !== null && $requestMediaType !== null && $requestBody->getContentType() !== null && strtolower($requestBody->getContentType()) !== $requestMediaType) {
+			throw new ClientErrorException('Different content type detected', 400);
+		}
+
+		/** @var array<TKey, TValue> $body */
+		$body = [];
+
+		if ($requestMediaType === 'application/x-www-form-urlencoded') {
+			$body = (array) $request->getParsedBody();
+			$request->getBody()->rewind();
+		} elseif ($requestMediaType === null || $requestMediaType === 'application/json') {
+			try {
+				$body = (array) $request->getJsonBodyCopy(true);
+			} catch (JsonException $ex) {
+				throw new ClientErrorException('Invalid json data', 400, $ex);
+			}
 		}
 
 		return $this->factory($body);

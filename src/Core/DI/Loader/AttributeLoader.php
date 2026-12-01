@@ -263,6 +263,7 @@ class AttributeLoader extends AbstractContainerLoader
 					$requestBody->setEntity($attribute->getEntity());
 					$requestBody->setRequired($attribute->isRequired());
 					$requestBody->setValidation($attribute->isValidation());
+					$requestBody->setContentType($attribute->getContentType());
 					$schemaMethod->setRequestBody($requestBody);
 
 					continue;
