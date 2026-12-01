@@ -179,6 +179,10 @@ class CoreDefinition implements IDefinition
 			$parameter['schema']['enum'] = $enum;
 		}
 
+		if ($format = $endpointParameter->getFormat()) {
+			$parameter['schema']['format'] = $format;
+		}
+
 		// $param->setAllowEmptyValue($endpointParam->isAllowEmpty());
 		// $param->setDeprecated($endpointParam->isDeprecated());
 		// TODO types should be bool but now are strings

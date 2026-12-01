@@ -75,6 +75,7 @@ class ArrayHydrator implements IHydrator
 				$parameter->setDeprecated($param['deprecated']);
 				$parameter->setAllowEmpty($param['allowEmpty']);
 				$parameter->setEnum($param['enum'] ?? null);
+				$parameter->setFormat($param['format'] ?? null);
 
 				$endpoint->addParameter($parameter);
 			}

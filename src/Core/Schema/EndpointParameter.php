@@ -46,6 +46,9 @@ class EndpointParameter
 	/** @var list<string|int>|null */
 	private ?array $enum = null;
 
+	/** OpenAPI format of the parameter schema (e.g. int64, uuid, date) */
+	private ?string $format = null;
+
 	public function __construct(
 		private readonly string $name,
 		private readonly string $type = self::TYPE_STRING,
@@ -138,6 +141,16 @@ class EndpointParameter
 	public function setEnum(?array $enum): void
 	{
 		$this->enum = $enum;
+	}
+
+	public function getFormat(): ?string
+	{
+		return $this->format;
+	}
+
+	public function setFormat(?string $format): void
+	{
+		$this->format = $format;
 	}
 
 }

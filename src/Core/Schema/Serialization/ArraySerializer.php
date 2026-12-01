@@ -202,6 +202,7 @@ class ArraySerializer implements ISerializer
 			'allowEmpty' => false,
 			'deprecated' => false,
 			'enum' => null,
+			'format' => null,
 		];
 
 		// Update endpoint parameter by defined annotation
@@ -214,6 +215,7 @@ class ArraySerializer implements ISerializer
 			$p['allowEmpty'] = $param->isAllowEmpty();
 			$p['deprecated'] = $param->isDeprecated();
 			$p['enum'] = $param->getEnum();
+			$p['format'] = $param->getFormat();
 		}
 
 		// Update endpoint

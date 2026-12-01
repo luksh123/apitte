@@ -319,6 +319,7 @@ class DoctrineAnnotationLoader extends AbstractContainerLoader
 		$endpointParameter->setDeprecated($requestParameter->isDeprecated());
 		$endpointParameter->setAllowEmpty($requestParameter->isAllowEmpty());
 		$endpointParameter->setEnum($requestParameter->getEnum());
+		$endpointParameter->setFormat($requestParameter->getFormat());
 	}
 
 	private function addNegotiationToSchemaMethod(SchemaMethod $schemaMethod, Negotiation $negotiation): void

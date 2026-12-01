@@ -21,7 +21,8 @@ class RequestParameter
 		private readonly bool $allowEmpty = false,
 		private readonly bool $deprecated = false,
 		private readonly ?string $description = null,
-		private readonly ?array $enum = null
+		private readonly ?array $enum = null,
+		private readonly ?string $format = null
 	)
 	{
 		if ($name === '') {
@@ -78,6 +79,14 @@ class RequestParameter
 	public function getEnum(): ?array
 	{
 		return $this->enum;
+	}
+
+	/**
+	 * OpenAPI format of the parameter schema (e.g. int64, uuid, date)
+	 */
+	public function getFormat(): ?string
+	{
+		return $this->format;
 	}
 
 }

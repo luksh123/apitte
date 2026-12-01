@@ -67,6 +67,7 @@ class UsersController extends BaseV1Controller
 - `deprecated=true|false` - used in [openapi](schema.md#openapi) schema
 - `allowEmpty=true|false` - make parameter nullable
 - `enum={"only", "these", "values"}` - allowable values
+- `format="int64"` - format of the parameter in [openapi](schema.md#openapi) schema (e.g. `int64`, `uuid`, `date`), it does not affect mapping or validation
 
 ### Data types
 
